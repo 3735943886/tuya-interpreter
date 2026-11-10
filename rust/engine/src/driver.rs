@@ -26,6 +26,11 @@ pub struct Driver {
     pub delta: Option<DeltaSettings>,
     pub timers: Vec<String>,
     pub codes: Table,
+    /// Codes sent and not reported since: a write is computed on `codes` overlaid with these, so writes in one burst
+    /// (a scene's colour, then its brightness) build on each other, not on what the device reported before it. A
+    /// report of a code replaces its entry. Never read back as values; `codes` alone decides what changed.
+    #[serde(default)]
+    pub sent: Table,
     pub dps: Table,
     pub values: Table,
     pub described: bool,
@@ -196,6 +201,7 @@ impl Driver {
             delta,
             timers: vec![],
             codes: Table::default(),
+            sent: Table::default(),
             dps: Table::default(),
             values: Table::default(),
             described: false,
@@ -347,9 +353,23 @@ impl Driver {
             }
         }
         if let Some(dps) = prepared {
+            self.record_sent(&effects.commands);
             out.push(send(dps));
         }
         Ok(())
+    }
+    /// The codes a write is computed on: the reported ones, overlaid with those sent since.
+    fn write_codes(&self) -> Table {
+        let mut codes = self.codes.clone();
+        for (code, v) in fields(&self.sent) {
+            codes.insert(code, v.clone());
+        }
+        codes
+    }
+    fn record_sent(&mut self, commands: &[V]) {
+        for c in commands {
+            self.sent.insert(s(&c["code"]), c["value"].clone());
+        }
     }
     pub fn handle(
         &mut self,
@@ -391,6 +411,7 @@ impl Driver {
                 self.linked = false;
                 self.synced = false;
                 self.codes = Table::default();
+                self.sent = Table::default();
                 self.dps = Table::default();
                 let old = self.values.take();
                 for (prop, v) in fields(&old) {
@@ -448,6 +469,9 @@ impl Driver {
                         json!(self.seq)
                     };
                     self.codes.merge(&new);
+                    for code in obj(&new).keys() {
+                        self.sent.remove(code);
+                    }
                     if first {
                         self.synced = true;
                         self.linked = true;
@@ -591,8 +615,9 @@ impl Driver {
                                         let index = *index;
                                         let old_state = self.machines[index].state.clone();
                                         // A failed program commits no state; failed effects roll it back.
+                                        let codes = self.write_codes();
                                         let result = self.machines[index]
-                                            .invoke(Method::Write, &json!({"prop":prop,"value":value,"codes":self.codes,"now":now}))
+                                            .invoke(Method::Write, &json!({"prop":prop,"value":value,"codes":codes,"now":now}))
                                             .and_then(|result| self.apply_effects(index, result, &mut out));
                                         if let Err(error) = result {
                                             self.machines[index].state = old_state;
@@ -605,18 +630,24 @@ impl Driver {
                                     }
                                     _ => {
                                         let definition = &self.assembly.descriptor["props"][prop];
+                                        let codes = self.write_codes();
                                         out.push(
                                             match b
                                                 .write(
                                                     &self.config.plans,
                                                     &value,
-                                                    &self.codes,
+                                                    &codes,
                                                     rules,
                                                     definition,
                                                 )
-                                                .and_then(|cmds| self.config.adapter.write(&cmds))
-                                            {
-                                                Ok(dps) => send(dps),
+                                                .and_then(|cmds| {
+                                                    let dps = self.config.adapter.write(&cmds)?;
+                                                    Ok((cmds, dps))
+                                                }) {
+                                                Ok((cmds, dps)) => {
+                                                    self.record_sent(&cmds);
+                                                    send(dps)
+                                                }
                                                 Err(e) => {
                                                     reject(prop, e.reject_code(), &e.to_string())
                                                 }

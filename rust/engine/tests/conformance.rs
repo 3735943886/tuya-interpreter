@@ -267,3 +267,132 @@ fn vacuum_return_mode_is_configurable() {
         json!([{"code":"mode","value":"custom_return"}])
     );
 }
+
+/// A scene arrives as one write per property (rustuya-local#3). Each write builds on the codes the earlier ones
+/// sent, not on the state the device reported before the burst.
+#[test]
+fn writes_in_a_burst_build_on_each_other() {
+    let rules: Value =
+        serde_json::from_str(include_str!("../../../rules/builtin/00-default.json")).unwrap();
+    assert_eq!(
+        call(json!({"op":"install_rules","rules_id":"burst","rules":rules}))["ok"],
+        true
+    );
+    let dp = |id: i64, code: &str, kind: &str, values: Value| {
+        (
+            json!({"code":code,"type":kind,"values":values}),
+            json!({"status_code":code,"value_convert":"default","config_item":{"statusFormat":{code:"$"},"valueType":kind,"valueDesc":values,"enumMappingMap":{}}}),
+            id,
+        )
+    };
+    let dps = [
+        dp(20, "switch_led", "Boolean", json!({})),
+        dp(
+            21,
+            "work_mode",
+            "Enum",
+            json!({"range":["white","colour","scene","music"]}),
+        ),
+        dp(
+            22,
+            "bright_value_v2",
+            "Integer",
+            json!({"min":10,"max":1000,"scale":0,"step":1}),
+        ),
+        dp(
+            23,
+            "temp_value_v2",
+            "Integer",
+            json!({"min":0,"max":1000,"scale":0,"step":1}),
+        ),
+        dp(
+            24,
+            "colour_data_v2",
+            "Json",
+            json!({"h":{"min":0,"max":360},"s":{"min":0,"max":1000},"v":{"min":0,"max":1000}}),
+        ),
+    ];
+    let mut device = json!({"id":"bulb","category":"dj","product_id":"p","function":{},"status_range":{},"local_strategy":{}});
+    for (f, strategy, id) in dps {
+        let code = f["code"].as_str().unwrap().to_string();
+        device["function"][&code] = f.clone();
+        device["status_range"][&code] = f;
+        device["local_strategy"][id.to_string()] = strategy;
+    }
+    let created = call(json!({"op":"create","rules_id":"burst","device":device,"options":{}}));
+    assert_eq!(created["ok"], true, "{created}");
+    let mut driver = created["value"]["driver"].clone();
+    let mut step = |now: f64, input: Value| {
+        let r =
+            call(json!({"op":"handle","rules_id":"burst","driver":driver,"input":input,"now":now}));
+        assert_eq!(r["ok"], true, "{r}");
+        driver = r["value"]["driver"].clone();
+        r["value"]["outputs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["type"] == "send_message")
+            .map(|o| o["json"]["dps"].clone())
+            .unwrap_or(Value::Null)
+    };
+    let white = json!({"type":"message","channel":"active","json":{"20":true,"21":"white","22":1000,"23":500,"24":"{\"h\":0,\"s\":1000,\"v\":1000}"}});
+    step(0.0, json!({"type":"connected"}));
+    step(0.0, white.clone());
+    // Red at 1%: the brightness stays in colour mode rather than writing the white brightness.
+    step(
+        1.0,
+        json!({"type":"command","prop":"color","value":"#ff0000"}),
+    );
+    let dim = step(1.0, json!({"type":"command","prop":"brightness","value":1}));
+    assert_eq!(dim["21"], "colour", "{dim}");
+    assert!(dim.get("24").is_some() && dim.get("22").is_none(), "{dim}");
+    // Warm white at 100%: the brightness no longer switches back to the reported colour.
+    step(
+        2.0,
+        json!({"type":"command","prop":"color_temperature","value":3000}),
+    );
+    let bright = step(
+        2.0,
+        json!({"type":"command","prop":"brightness","value":100}),
+    );
+    assert!(
+        bright.get("24").is_none() && bright["22"] == 1000,
+        "{bright}"
+    );
+    // A report makes the device's state the truth again.
+    step(
+        3.0,
+        json!({"type":"message","channel":"active","json":{"21":"colour"}}),
+    );
+    let reported = step(
+        3.0,
+        json!({"type":"command","prop":"brightness","value":50}),
+    );
+    assert!(reported.get("24").is_some(), "{reported}");
+    // A sent code the device never reports back stays, however long, until a report of that code replaces it.
+    step(4.0, white);
+    step(
+        5.0,
+        json!({"type":"command","prop":"color","value":"#ff0000"}),
+    );
+    let kept = step(
+        3600.0,
+        json!({"type":"command","prop":"brightness","value":1}),
+    );
+    assert!(
+        kept.get("24").is_some() && kept.get("22").is_none(),
+        "{kept}"
+    );
+    step(
+        3601.0,
+        json!({"type":"message","channel":"passive","json":{"21":"white"}}),
+    );
+    let replaced = step(
+        3602.0,
+        json!({"type":"command","prop":"brightness","value":1}),
+    );
+    assert!(
+        replaced.get("22").is_some() && replaced.get("24").is_none(),
+        "{replaced}"
+    );
+}
