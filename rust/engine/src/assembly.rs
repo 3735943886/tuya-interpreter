@@ -131,6 +131,54 @@ fn definition(template: &V, rules: &V, scope: &mut Scope) -> Result<V, String> {
     Ok(def)
 }
 
+/// The device's own properties: in no group and of no category.
+fn main_props(props: &mut V) -> impl Iterator<Item = (&String, &mut V)> {
+    props
+        .as_object_mut()
+        .into_iter()
+        .flat_map(|m| m.iter_mut())
+        .filter(|(_, d)| {
+            d.get("group").is_none() && d.get("category").is_none() && d.get("role").is_none()
+        })
+}
+
+/// A device of no composite that switches one load (a plug, a one-gang switch) is an IL `switch`:
+/// that switch is its `on`. Two or more are a strip and stay plain properties.
+fn one_load(props: &mut V) -> V {
+    let mut loads = main_props(props).filter(|(_, d)| {
+        d["type"] == "binary"
+            && d["rw"] == true
+            && matches!(d["class"].as_str(), Some("outlet" | "switch"))
+    });
+    match (loads.next(), loads.next()) {
+        (Some((_, d)), None) => {
+            d["role"] = json!("on");
+            json!("switch")
+        }
+        _ => V::Null,
+    }
+}
+
+/// The device's battery charge carries the `battery` role (O-4: once), whatever its category.
+fn battery_role(props: &mut V) {
+    let Some(m) = props.as_object_mut() else {
+        return;
+    };
+    if m.values().any(|d| d["role"] == "battery") {
+        return;
+    }
+    if let Some(d) = m.values_mut().find(|d| {
+        d.get("group").is_none()
+            && d.get("role").is_none()
+            && d["type"] == "number"
+            && d["rw"] != true
+            && d["class"] == "battery"
+            && d["unit"] == "%"
+    }) {
+        d["role"] = json!("battery");
+    }
+}
+
 pub fn assemble(
     device: &V,
     plans: &mut [Plan],
@@ -210,6 +258,10 @@ pub fn assemble(
             );
         }
     }
+    if kind.is_null() {
+        kind = one_load(&mut props);
+    }
+    battery_role(&mut props);
     let mut available = json!({"available":{"type":"binary","role":"available"}});
     merge(&mut available, &props);
     let mut descriptor = json!({"il":0,"id":device["id"],"source":"tuya","props":available,"identifiers":{"tuya_id":device["id"]}});
@@ -374,5 +426,37 @@ fn dp_read(r: &Role, st: &V, definition: &V) -> V {
             }
         }
         _ => r.read(st),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_load_is_a_switch() {
+        let outlet = json!({"type":"binary","rw":true,"class":"outlet"});
+        let mut plug = json!({"switch_1":outlet,"child_lock":{"type":"binary","rw":true,"class":"switch","category":"config"}});
+        assert_eq!(one_load(&mut plug), json!("switch"));
+        assert_eq!(plug["switch_1"]["role"], "on");
+        assert!(plug["child_lock"].get("role").is_none());
+        let mut strip = json!({"switch_1":outlet,"switch_2":outlet});
+        assert!(one_load(&mut strip).is_null());
+        assert!(strip["switch_1"].get("role").is_none());
+        let mut other = json!({"start":{"type":"binary","rw":true}});
+        assert!(one_load(&mut other).is_null());
+    }
+
+    #[test]
+    fn the_battery_charge_has_its_role_once() {
+        let charge = json!({"type":"number","class":"battery","unit":"%","category":"diagnostic"});
+        let mut props = json!({"battery":charge,"battery_2":charge,"volts":{"type":"number","class":"battery","unit":"V"}});
+        battery_role(&mut props);
+        assert_eq!(props["battery"]["role"], "battery");
+        assert!(props["battery_2"].get("role").is_none());
+        assert!(props["volts"].get("role").is_none());
+        let mut taken = json!({"a":{"type":"number","role":"battery","unit":"%"},"b":charge});
+        battery_role(&mut taken);
+        assert!(taken["b"].get("role").is_none());
     }
 }
