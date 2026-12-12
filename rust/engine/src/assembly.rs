@@ -196,15 +196,30 @@ fn battery_level(props: &mut V) {
         return;
     };
     for (name, d) in m.iter_mut() {
-        if d["type"] != "select" || d["rw"] == true || d.get("role").is_some() || !name.contains("battery") {
+        if d["type"] != "select"
+            || d["rw"] == true
+            || d.get("role").is_some()
+            || !name.contains("battery")
+        {
             continue;
         }
         let options = items(&d["options"]);
-        let words: Vec<&str> = options.iter().filter_map(|o| o.as_str()).map(battery_word).collect();
-        if words.is_empty() || words.len() != options.len() || !words.iter().all(|w| BATTERY_LEVELS.contains(w)) {
+        let words: Vec<&str> = options
+            .iter()
+            .filter_map(|o| o.as_str())
+            .map(battery_word)
+            .collect();
+        if words.is_empty()
+            || words.len() != options.len()
+            || !words.iter().all(|w| BATTERY_LEVELS.contains(w))
+        {
             continue;
         }
-        let ordered: Vec<&str> = BATTERY_LEVELS.iter().copied().filter(|l| words.contains(l)).collect();
+        let ordered: Vec<&str> = BATTERY_LEVELS
+            .iter()
+            .copied()
+            .filter(|l| words.contains(l))
+            .collect();
         d["class"] = json!("battery");
         d["options"] = json!(ordered);
     }
@@ -498,7 +513,10 @@ mod tests {
             "battery_mode":{"type":"select","options":["eco","normal"]}});
         battery_level(&mut props);
         assert_eq!(props["battery_state"]["class"], "battery");
-        assert_eq!(props["battery_state"]["options"], json!(["low","medium","high"]));
+        assert_eq!(
+            props["battery_state"]["options"],
+            json!(["low", "medium", "high"])
+        );
         assert!(props["work_state"].get("class").is_none());
         assert!(props["battery_mode"].get("class").is_none());
         let def = &props["battery_state"];
