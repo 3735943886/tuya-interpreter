@@ -179,6 +179,47 @@ fn battery_role(props: &mut V) {
     }
 }
 
+/// A battery charge reported as a level, not a percentage (`battery_state`: low, middle, high), is
+/// the `battery` class on a select (L-6): its options in the IL's words, emptiest first.
+const BATTERY_LEVELS: [&str; 5] = ["critical", "low", "medium", "high", "full"];
+
+fn battery_word(level: &str) -> &str {
+    match level {
+        "middle" | "mid" => "medium",
+        "warning" => "critical",
+        other => other,
+    }
+}
+
+fn battery_level(props: &mut V) {
+    let Some(m) = props.as_object_mut() else {
+        return;
+    };
+    for (name, d) in m.iter_mut() {
+        if d["type"] != "select" || d["rw"] == true || d.get("role").is_some() || !name.contains("battery") {
+            continue;
+        }
+        let options = items(&d["options"]);
+        let words: Vec<&str> = options.iter().filter_map(|o| o.as_str()).map(battery_word).collect();
+        if words.is_empty() || words.len() != options.len() || !words.iter().all(|w| BATTERY_LEVELS.contains(w)) {
+            continue;
+        }
+        let ordered: Vec<&str> = BATTERY_LEVELS.iter().copied().filter(|l| words.contains(l)).collect();
+        d["class"] = json!("battery");
+        d["options"] = json!(ordered);
+    }
+}
+
+/// A device's own word for a battery level, in the IL's (see `battery_level`).
+fn il_word(v: V, definition: &V) -> V {
+    match v.as_str() {
+        Some(level) if definition["class"] == "battery" && definition["type"] == "select" => {
+            json!(battery_word(level))
+        }
+        _ => v,
+    }
+}
+
 pub fn assemble(
     device: &V,
     plans: &mut [Plan],
@@ -262,6 +303,7 @@ pub fn assemble(
         kind = one_load(&mut props);
     }
     battery_role(&mut props);
+    battery_level(&mut props);
     let mut available = json!({"available":{"type":"binary","role":"available"}});
     merge(&mut available, &props);
     let mut descriptor = json!({"il":0,"id":device["id"],"source":"tuya","props":available,"identifiers":{"tuya_id":device["id"]}});
@@ -389,6 +431,7 @@ struct ReadFrame {
 /// ildevice value rules: a select value outside its options is unknown; a binary value is a
 /// boolean (core reads leak 0 and 1, parity P-12); numbers are canonical.
 pub(crate) fn il_value(v: V, definition: &V) -> V {
+    let v = il_word(v, definition);
     if definition["type"] == "select" && !v.is_null() && !items(&definition["options"]).contains(&v)
     {
         V::Null
@@ -418,7 +461,7 @@ fn dp_read(r: &Role, st: &V, definition: &V) -> V {
             }
         }
         "select" => {
-            let v = r.read(st);
+            let v = il_word(r.read(st), definition);
             if items(&definition["options"]).contains(&v) {
                 v
             } else {
@@ -445,6 +488,23 @@ mod tests {
         assert!(strip["switch_1"].get("role").is_none());
         let mut other = json!({"start":{"type":"binary","rw":true}});
         assert!(one_load(&mut other).is_null());
+    }
+
+    #[test]
+    fn a_battery_level_is_the_battery_class_on_a_select() {
+        let mut props = json!({
+            "battery_state":{"type":"select","class":"enum","options":["low","middle","high"],"category":"diagnostic"},
+            "work_state":{"type":"select","options":["low","high"]},
+            "battery_mode":{"type":"select","options":["eco","normal"]}});
+        battery_level(&mut props);
+        assert_eq!(props["battery_state"]["class"], "battery");
+        assert_eq!(props["battery_state"]["options"], json!(["low","medium","high"]));
+        assert!(props["work_state"].get("class").is_none());
+        assert!(props["battery_mode"].get("class").is_none());
+        let def = &props["battery_state"];
+        assert_eq!(il_value(json!("middle"), def), json!("medium"));
+        assert_eq!(il_value(json!("low"), def), json!("low"));
+        assert_eq!(il_value(json!("empty"), def), V::Null);
     }
 
     #[test]
