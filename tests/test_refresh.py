@@ -1,6 +1,7 @@
 """Periodic refresh (`UPDATEDPS`): an override `refresh` block asks a device again for DPs it reports only on a large
 change, such as a plug's power on a steady load; the device setting `refresh_interval` changes or stops it."""
 import json
+from pathlib import Path
 
 import pytest
 from helpers import strat
@@ -21,6 +22,9 @@ from tuya_interpreter import (
     TuyaDriver,
     Value,
 )
+from tuya_interpreter.rules import load_builtin_rules
+
+BUILTIN = Path(__file__).resolve().parent.parent / "rules" / "builtin"
 
 
 def _int(scale):
@@ -64,10 +68,59 @@ def _requests(outs):
     return [o for o in outs if isinstance(o, SendMessage) and o.channel == "refresh"]
 
 
-def test_without_a_block_nothing_is_scheduled():
+def test_without_a_block_nothing_is_scheduled_and_the_setting_is_off_and_not_enabled_by_default():
     _, outs = _synced()
     assert _timers(outs) == []
-    assert "refresh_interval" not in _driver(device_settings=True).descriptor["props"]
+    assert "refresh_interval" not in _driver().descriptor["props"]                        # no host to keep it
+    d, outs = _synced(device_settings=True)
+    assert _timers(outs) == [] and _setting(d) == 0
+    assert d.descriptor["props"]["refresh_interval"]["enabled_by_default"] is False
+
+
+def test_the_setting_alone_turns_an_unlisted_device_on_and_survives_a_reload():
+    d, _ = _synced(device_settings=True)
+    (_, saved, timer) = d.handle(1, Command("refresh_interval", 60))
+    assert (saved, timer) == (SettingsChanged({"refresh": {"interval": 60}}), SetTimer("refresh", 60.0))
+    again, outs = _synced(device=saved.block, device_settings=True)
+    assert _timers(outs) == [SetTimer("refresh", 60.0)]
+    assert again.handle(60, Timer("refresh"))[0] == REQUEST
+    assert again.descriptor == d.descriptor                              # still not enabled by default: nothing flips
+    (_, saved, cancel) = again.handle(61, Command("refresh_interval", 0))
+    assert cancel == CancelTimer("refresh")
+    off, outs = _synced(device=saved.block, device_settings=True)
+    assert _timers(outs) == [] and _setting(off) == 0
+
+
+def test_a_device_block_turned_off_by_the_setting_stays_off():
+    block = {"refresh": {"codes": POWER}}
+    d, _ = _synced(device=block, device_settings=True)
+    assert "enabled_by_default" not in d.descriptor["props"]["refresh_interval"]
+    saved = d.handle(1, Command("refresh_interval", 0))[1]
+    assert saved == SettingsChanged({"refresh": {"interval": 0}})
+    merged = {"refresh": {**block["refresh"], **saved.block["refresh"]}}
+    off, outs = _synced(device=merged, device_settings=True)
+    assert _timers(outs) == [] and _setting(off) == 0
+
+
+def test_a_block_without_codes_takes_the_rules_metering_codes():
+    d, _ = _synced({"refresh": {}})
+    assert d.handle(30, Timer("refresh"))[0] == REQUEST
+
+
+def test_a_device_without_metering_is_not_offered_the_setting():
+    lamp = {**PLUG, "status_range": PLUG["function"], "local_strategy": strat({"1": ("switch_1", "Boolean")})}
+    assert "refresh_interval" not in TuyaDriver(lamp, device_settings=True, rules=rules()).descriptor["props"]
+
+
+def test_a_listed_product_shows_the_setting_switched_off():
+    listed = json.loads((BUILTIN / "20-refresh.json").read_text())["overrides"]
+    assert len(listed) == 25
+    for product_id, block in listed.items():
+        assert block == {"refresh": {"codes": POWER, "interval": 0}}, product_id
+    d = TuyaDriver({**PLUG, "product_id": "u8x8hhpomtchfyag"}, device_settings=True, rules=load_builtin_rules())
+    d.handle(0, Connected())
+    assert _timers(d.handle(0, Message("state", {"1": True, "19": 220}))) == []
+    assert _setting(d) == 0 and "enabled_by_default" not in d.descriptor["props"]["refresh_interval"]
 
 
 def test_the_first_report_arms_the_timer_and_each_firing_sends_the_codes_dp_ids():
@@ -185,7 +238,6 @@ def test_same_config_compares_the_refresh():
     {"refresh": {"codes": POWER, "interval": 90000}},
     {"refresh": {"codes": POWER, "interval": "30"}},
     {"refresh": {"codes": POWER, "every": 30}},
-    {"refresh": {"interval": 30}},                                     # no codes at any level
 ])
 def test_a_bad_refresh_block_is_refused(bad):
     with pytest.raises(OverrideError):

@@ -22545,7 +22545,21 @@
       "fahrenheit",
       "℉"
     ],
-    "temperature_unit_dp": "temp_unit_convert"
+    "temperature_unit_dp": "temp_unit_convert",
+    "refresh_codes": [
+      "cur_current",
+      "cur_power",
+      "cur_voltage",
+      "cur_current1",
+      "cur_power1",
+      "cur_voltage1",
+      "cur_current2",
+      "cur_power2",
+      "cur_voltage2",
+      "phase_a",
+      "phase_b",
+      "phase_c"
+    ]
   },
   "features": {
     "humidifier": {

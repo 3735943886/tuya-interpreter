@@ -1,0 +1,29 @@
+{
+  "overrides": {
+    "1whdy4a8ypamjloi": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "2iepauebcvo74ujc": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "3lbgj7cu27nsmh0w": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "74xo1nolwa6xkjeu": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "azpywu5zfg5wyzpn": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "cipuwutzfuqk3iru": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "djfep9s6s3b2qk89": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "e8hlusu5owjlz48i": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "gf7bok4gyqqrdoda": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "jwv5jtbscfluha0g": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "keykmm3rjyqy5r8p": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "keyn9ket8ftu7x9e": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "l5gnaxuawkjfquqo": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "l7z01thw8rcy5nuu": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "mkdejkrgvhsfwfrd": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "re5wqraswcozglky": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "rhvvzh71kuirphg2": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "rpnp3rtjjzbktign": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "tf6qp8t3hl9h7m94": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "tsbguim4trl6fa7g": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "u8x8hhpomtchfyag": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "uofbqh4uyqkiac1l": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "wrz6vzch8htux2zp": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "zcmq0kvd01bn6s1n": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}},
+    "zmql6aexy8ua5rox": {"refresh": {"codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 0}}
+  }
+}
