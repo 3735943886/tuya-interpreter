@@ -133,6 +133,7 @@ fn validate(b: &V, rules: &V, complete: bool) -> Result<(), String> {
             "auto",
             "cover",
             "delta",
+            "refresh",
         ],
     )?;
     for key in ["dp", "props", "remap", "converters"] {
@@ -275,6 +276,34 @@ fn validate(b: &V, rules: &V, complete: bool) -> Result<(), String> {
         if b["delta"].get("accept_passive").is_some() && !b["delta"]["accept_passive"].is_boolean()
         {
             return Err("delta needs bool".into());
+        }
+    }
+    if b.get("refresh").is_some() {
+        let r = &b["refresh"];
+        unknown(r, &["codes", "interval"]).map_err(|e| format!("refresh: {e}"))?;
+        if r.get("codes").is_some()
+            && (items(&r["codes"]).is_empty()
+                || !r["codes"].is_array()
+                || items(&r["codes"])
+                    .iter()
+                    .any(|c| c.as_str().is_none_or(str::is_empty)))
+        {
+            return Err("refresh.codes: needs a nonempty list of codes".into());
+        }
+        if let Some(v) = r.get("interval")
+            && !v.as_f64().is_some_and(|v| {
+                v == 0.0
+                    || (super::refresh::MIN_INTERVAL..=super::refresh::MAX_INTERVAL).contains(&v)
+            })
+        {
+            return Err(format!(
+                "refresh.interval: 0 (off) or {} to {} seconds",
+                super::refresh::MIN_INTERVAL,
+                super::refresh::MAX_INTERVAL
+            ));
+        }
+        if complete && r.is_object() && r.get("codes").is_none() {
+            return Err("refresh: needs codes".into());
         }
     }
     Ok(())

@@ -8,7 +8,9 @@ use clap::Parser;
 use rustuya::tokio::{Device, Event, Listener, Version};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tuya_interpreter::{Channel, Driver, DriverOptions, Input, Output, RulePack, merge_rules};
+use tuya_interpreter::{
+    Channel, Driver, DriverOptions, Input, Output, RulePack, SendChannel, merge_rules,
+};
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(5);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -154,7 +156,11 @@ impl Session {
                 Output::Reject { prop, code, reason } => {
                     println!("Rejected {prop}: {code:?} {reason}")
                 }
-                Output::SendMessage { json, .. } => {
+                // Only writes; this example has no refresh (`SendChannel::Refresh`) to send.
+                Output::SendMessage {
+                    channel: SendChannel::Set,
+                    json,
+                } => {
                     println!("Sending DPS: {}", json["dps"]);
                     // Subscribe before sending; ignore older reports until the write is reflected.
                     let mut events = self.device.listener();

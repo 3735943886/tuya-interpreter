@@ -68,7 +68,9 @@ class Event:
 
 @dataclass(frozen=True)
 class SendMessage:
-    """Write to the device. Channel ``"set"``: json ``{"dps": {"<dp id>": raw, ...}}``; the host adds the device."""
+    """Write to the device; the host adds the device. Channel ``"set"``: json ``{"dps": {"<dp id>": raw, ...}}``.
+    Channel ``"refresh"``: json ``{"dps": [<dp id>, ...]}``, a Tuya ``UPDATEDPS`` (command 18) request; its answer
+    arrives as an ordinary report, so the host sends it without waiting."""
     channel: str
     json: Any
 
