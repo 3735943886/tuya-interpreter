@@ -58,12 +58,12 @@ other fails, rerun only the failed publisher job. Published versions cannot be o
 ## Installing the stable release
 
 ```sh
-pip install 'tuya-interpreter==0.1.3'
+pip install 'tuya-interpreter==0.1.4'
 ```
 
 ```toml
 [dependencies]
-tuya-interpreter = "=0.1.3"
+tuya-interpreter = "=0.1.4"
 ```
 
 Python imports and Rust crate references use `tuya_interpreter`.
