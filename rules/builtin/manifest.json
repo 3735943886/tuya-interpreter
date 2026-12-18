@@ -4,12 +4,17 @@
     {
       "requires": 4,
       "name": "00-default.json",
-      "sha256": "f7cdad186c30c5d7a35d2c5b14c40df38ce816072162afd206e6ad33ab56d52b"
+      "sha256": "18227eee4803ce33b589204b7ad14c899108e8497d073b8521c88daa78de35f5"
     },
     {
       "requires": 4,
       "name": "10-windowpusher.json",
       "sha256": "255496658fc366c4dc8dc2a85e8b170c215195e45ab2318edec9c074a9c80b79"
+    },
+    {
+      "requires": 5,
+      "name": "20-refresh.json",
+      "sha256": "58f310f0e1e635bb82ffa8e5055cc834006f09b44c165c376561b072028e4aaf"
     }
   ]
 }

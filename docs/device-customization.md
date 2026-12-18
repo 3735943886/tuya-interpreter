@@ -157,7 +157,7 @@ does not push. A reload (an override or a setting changed) keeps the totals.
 Some devices report a dp only when it changes a lot: a metering plug on a steady load can leave its power, current
 and voltage unreported for an hour, and a `get` returns the cached values. Such a device answers a Tuya `UPDATEDPS`
 request with fresh ones. Not every device needs it, and some react badly to it (a breaker that logs each request in the
-app, a controller that ignores it), so it is per product or device, never on by default:
+app, a controller that ignores it), so it is never on by default:
 
 ```json
 { "<product_id or device id>": { "refresh": { "codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 30 } } }
@@ -165,7 +165,7 @@ app, a controller that ignores it), so it is per product or device, never on by 
 
 | key | meaning |
 |---|---|
-| `codes` | the dp codes to ask for; codes the device lacks are skipped, and with none left there is no refresh |
+| `codes` | the dp codes to ask for, default the rules' `constants.refresh_codes` (power, current, voltage and phase dps); codes the device lacks are skipped, and with none left there is no refresh |
 | `interval` | seconds between requests, `15` to `86400`, default `30`; `0` keeps the block (and its switch) but sends nothing |
 
 After the first report the driver sets the timer `refresh`; each firing emits `SendMessage("refresh", {"dps": [...]})` with
@@ -180,7 +180,11 @@ postpones it, and a device that ignores the request would then send nothing back
 
 | switch (property) | label | offered when the device has | does |
 |---|---|---|---|
-| `refresh_interval` | Refresh interval | a `refresh` block with a code it has | `number`, seconds (`0` off, else `15`..`86400`); a change takes effect at once |
+| `refresh_interval` | Refresh interval | a code to ask for, with or without a `refresh` block | `number`, seconds (`0` off, else `15`..`86400`); a change takes effect at once |
+
+Products known to need it are listed in `rules/builtin/20-refresh.json` with `interval` `0`: their setting is shown,
+switched off. A metering device that no block names has the setting too, also `0`, but marked `enabled_by_default:
+false`: a consumer such as Home Assistant registers it disabled, for the user to enable.
 
 It saves as the other switches do (`{"refresh": {"interval": 0}}`), kept when it differs from the interval without
 the device block. A device block needs only `interval` when the product block gives the codes.

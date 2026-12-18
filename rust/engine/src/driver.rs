@@ -180,17 +180,33 @@ impl Driver {
                 .insert(motion.prop.clone(), Binding::new(Source::Motion, false));
         }
         let delta = delta_config(&assembly, &plans, &block);
-        let product = s(&device["product_id"]);
-        let mut refresh_base = json!({});
-        merge(&mut refresh_base, &rules["overrides"][product]["refresh"]);
-        merge(&mut refresh_base, &options.overrides[product]["refresh"]);
-        let refresh = Refresh::from_block(&block, &refresh_base, &adapter);
+        // The `refresh` blocks of one level, from the rules and the host's overrides; null when neither has one.
+        let refresh_level = |key: &str| {
+            let mut level = V::Null;
+            for source in [&rules["overrides"], &options.overrides] {
+                let own = &source[key]["refresh"];
+                if level.is_object() {
+                    merge(&mut level, own);
+                } else {
+                    level = own.clone();
+                }
+            }
+            level
+        };
+        let refresh = Refresh::from_block(
+            &block,
+            &refresh_level(s(&device["product_id"])),
+            &refresh_level(s(&device["id"])),
+            settings,
+            &adapter,
+            rules,
+        );
         let mut switches = if settings {
             config_switches(
                 &mut covers,
                 &mut assembly,
                 delta.is_some(),
-                refresh.is_some(),
+                refresh.as_ref(),
                 &taken,
                 rules,
             )
@@ -1010,7 +1026,7 @@ fn config_switches(
     covers: &mut [Cover],
     assembly: &mut Assembly,
     delta: bool,
-    has_refresh: bool,
+    refresh: Option<&Refresh>,
     taken: &[String],
     rules: &V,
 ) -> IndexMap<String, Setting> {
@@ -1054,10 +1070,15 @@ fn config_switches(
             switches.insert(prop.into(), Setting::AcceptPassive);
         }
     }
-    if has_refresh {
+    if let Some(r) = refresh {
         let prop = "refresh_interval";
         if assembly.descriptor["props"].get(prop).is_none() {
             Arc::make_mut(&mut assembly.descriptor)["props"][prop] = json!({"type":"number","rw":true,"category":"config","label":"Refresh interval","unit":"s","min":0,"max":refresh::number(refresh::MAX_INTERVAL),"step":1});
+            if r.unlisted {
+                // IL: registered, but out of use until the user turns it on.
+                Arc::make_mut(&mut assembly.descriptor)["props"][prop]["enabled_by_default"] =
+                    json!(false);
+            }
             switches.insert(prop.into(), Setting::RefreshInterval);
         }
     }

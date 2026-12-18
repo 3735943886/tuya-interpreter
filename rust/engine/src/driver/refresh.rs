@@ -1,6 +1,6 @@
 //! Periodic refresh (Tuya `UPDATEDPS`): asks a device again for DPs it reports only on a large change, such as a
 //! plug's power, current and voltage on a steady load. Turned on per product or device by an override `refresh`
-//! block; the device setting `refresh_interval` changes or stops it.
+//! block, or by the device setting `refresh_interval`, which also changes or stops it.
 use crate::adapter::Adapter;
 use crate::data::*;
 use crate::{Output, SendChannel};
@@ -34,6 +34,9 @@ pub struct Refresh {
     pub interval: f64,
     /// The interval without the device's own block: the setting is saved only when it differs.
     pub base: f64,
+    /// No block names this device: its setting is offered, but not enabled by default.
+    #[serde(default)]
+    pub unlisted: bool,
     /// Requests sent since the device last reported one of the codes.
     #[serde(default)]
     pub misses: u32,
@@ -43,16 +46,35 @@ pub struct Refresh {
 }
 
 impl Refresh {
-    /// The refresh of a validated, merged override block; `None` without a block or when the device has none of
-    /// its codes. `base` is the `refresh` block before the device level.
-    pub(crate) fn from_block(block: &V, base: &V, adapter: &Adapter) -> Option<Self> {
+    /// The refresh of a validated, merged override `block`, whose `refresh` member `product` had before the device
+    /// level and whose device level is `device`; `None` when the device has none of the codes.
+    ///
+    /// A block without `codes` takes the rules' `constants.refresh_codes`. Without any block a device that has some of
+    /// those gets a refresh that is off and `unlisted`, if `offer` (the host keeps device settings).
+    pub(crate) fn from_block(
+        block: &V,
+        product: &V,
+        device: &V,
+        offer: bool,
+        adapter: &Adapter,
+        rules: &V,
+    ) -> Option<Self> {
         let r = &block["refresh"];
-        if !r.is_object() {
+        if !r.is_object() && !offer {
             return None;
         }
+        // A device block of only an interval is what the setting saves: it says nothing about the device itself.
+        let declared = product.is_object()
+            || device.is_object()
+                && (device.get("codes").is_some() || device.get("interval").is_none());
+        let listed = if r.get("codes").is_some() {
+            &r["codes"]
+        } else {
+            &rules["constants"]["refresh_codes"]
+        };
         let mut codes = vec![];
         let mut dps = vec![];
-        for code in items(&r["codes"]) {
+        for code in items(listed) {
             let code = s(code);
             if codes.iter().any(|c| c == code) {
                 continue;
@@ -65,11 +87,17 @@ impl Refresh {
         if dps.is_empty() {
             return None;
         }
+        let base = if declared {
+            product.get("interval").map_or(DEFAULT_INTERVAL, n)
+        } else {
+            0.0
+        };
         Some(Self {
             codes,
             dps,
-            interval: r.get("interval").map_or(DEFAULT_INTERVAL, n),
-            base: base.get("interval").map_or(DEFAULT_INTERVAL, n),
+            interval: r.get("interval").map_or(base, n),
+            base,
+            unlisted: !declared,
             misses: 0,
             heard: None,
         })
@@ -142,6 +170,7 @@ mod tests {
             dps: vec![json!(19)],
             interval,
             base: interval,
+            unlisted: false,
             misses: 0,
             heard: None,
         }

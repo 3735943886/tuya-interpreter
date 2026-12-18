@@ -302,7 +302,11 @@ fn validate(b: &V, rules: &V, complete: bool) -> Result<(), String> {
                 super::refresh::MAX_INTERVAL
             ));
         }
-        if complete && r.is_object() && r.get("codes").is_none() {
+        if complete
+            && r.is_object()
+            && r.get("codes").is_none()
+            && items(&rules["constants"]["refresh_codes"]).is_empty()
+        {
             return Err("refresh: needs codes".into());
         }
     }

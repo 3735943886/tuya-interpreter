@@ -127,6 +127,13 @@
         "temperature_unit_dp": {
           "type": "string",
           "minLength": 1
+        },
+        "refresh_codes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
