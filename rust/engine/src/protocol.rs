@@ -78,7 +78,10 @@ pub enum Output {
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum SendChannel {
+    /// Write DPs: json `{"dps": {"<dp id>": raw, ...}}`.
     Set,
+    /// Ask the device to report DPs again (Tuya `UPDATEDPS`, command 18): json `{"dps": [<dp id>, ...]}`.
+    Refresh,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

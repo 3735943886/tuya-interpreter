@@ -275,7 +275,9 @@ A binding loads the library or WebAssembly module, registers decoded rules, and 
 Call `open`, then `drive` with `input` and an explicit `now`, and `close` when the device goes away. Bindings
 that need to move state between processes can use `create` and `handle` with explicit driver JSON instead. Inputs and outputs follow the IL driver contract;
 there are no MQTT topics, payload encoders, producer actions, or bridge orchestration operations.
-`send_message` carries Tuya set DPS as data; the host sends them through its chosen transport.
+`send_message` carries Tuya DPS as data on a channel: `set` (`{"dps": {"<id>": raw}}`, write DPs) or `refresh`
+(`{"dps": [<id>, ...]}`, an `UPDATEDPS` request; see [refresh](device-customization.md#refresh)). The host sends them
+through its chosen transport.
 The host also owns the device registry, clocks, timers, rule files, settings storage and transport adapters.
 
 [`bindings/js/engine.mjs`](../bindings/js/engine.mjs) provides `Driver.handle(now, input)`,

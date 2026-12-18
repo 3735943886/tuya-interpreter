@@ -13,9 +13,11 @@ use std::sync::Arc;
 mod check;
 pub(crate) mod cover;
 pub(crate) mod overrides;
+pub(crate) mod refresh;
 pub use check::check;
 use cover::{Cover, Motion, make_covers, own};
 use overrides::{patch_descriptor, prepare};
+pub use refresh::Refresh;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Driver {
     #[serde(flatten)]
@@ -24,6 +26,9 @@ pub struct Driver {
     pub covers: Vec<Cover>,
     pub motions: Vec<Motion>,
     pub delta: Option<DeltaSettings>,
+    /// Periodic `UPDATEDPS` from an override `refresh` block.
+    #[serde(default)]
+    pub refresh: Option<Refresh>,
     pub timers: Vec<String>,
     pub codes: Table,
     /// Codes sent and not reported since: a write is computed on `codes` overlaid with these, so writes in one burst
@@ -87,6 +92,7 @@ impl Driver {
                 })
             && self.config.switches.values().all(|setting| match setting {
                 Setting::AcceptPassive => self.delta.is_some(),
+                Setting::RefreshInterval => self.refresh.is_some(),
                 Setting::Cover { cover, .. } => *cover < self.covers.len(),
             })
             && self
@@ -174,8 +180,20 @@ impl Driver {
                 .insert(motion.prop.clone(), Binding::new(Source::Motion, false));
         }
         let delta = delta_config(&assembly, &plans, &block);
+        let product = s(&device["product_id"]);
+        let mut refresh_base = json!({});
+        merge(&mut refresh_base, &rules["overrides"][product]["refresh"]);
+        merge(&mut refresh_base, &options.overrides[product]["refresh"]);
+        let refresh = Refresh::from_block(&block, &refresh_base, &adapter);
         let mut switches = if settings {
-            config_switches(&mut covers, &mut assembly, delta.is_some(), &taken, rules)
+            config_switches(
+                &mut covers,
+                &mut assembly,
+                delta.is_some(),
+                refresh.is_some(),
+                &taken,
+                rules,
+            )
         } else {
             IndexMap::new()
         };
@@ -199,6 +217,7 @@ impl Driver {
             covers,
             motions,
             delta,
+            refresh,
             timers: vec![],
             codes: Table::default(),
             sent: Table::default(),
@@ -213,11 +232,16 @@ impl Driver {
         })
     }
     /// Whether `other` interprets the device as this driver does: the same rules, override block, descriptor,
-    /// delta settings and cover settings. Runtime state (values, link, timers, totals) is not compared.
+    /// delta, refresh and cover settings. Runtime state (values, link, timers, totals) is not compared.
     pub fn same_config(&self, other: &Driver) -> bool {
         self.rules_fingerprint == other.rules_fingerprint
             && self.config.block == other.config.block
             && self.delta == other.delta
+            && match (&self.refresh, &other.refresh) {
+                (Some(a), Some(b)) => a.same(b),
+                (None, None) => true,
+                _ => false,
+            }
             && self.assembly.descriptor == other.assembly.descriptor
             && self.covers.len() == other.covers.len()
             && self
@@ -268,11 +292,29 @@ impl Driver {
                 Setting::AcceptPassive => {
                     json!(self.delta.as_ref().is_some_and(|d| d.accept_passive))
                 }
+                Setting::RefreshInterval => self.refresh.as_ref().map_or(V::Null, Refresh::value),
                 Setting::Cover { cover, key } => self.covers[cover].value(&key),
             };
             self.set(&prop, v, &mut out);
         }
         out
+    }
+    fn arm_refresh(&mut self, after: f64, out: &mut Vec<Output>) {
+        if !self.timers.iter().any(|t| t == refresh::TIMER) {
+            self.timers.push(refresh::TIMER.into());
+        }
+        out.push(Output::SetTimer {
+            name: refresh::TIMER.into(),
+            after,
+        });
+    }
+    fn disarm_refresh(&mut self, out: &mut Vec<Output>) {
+        if self.timers.iter().any(|t| t == refresh::TIMER) {
+            self.timers.retain(|t| t != refresh::TIMER);
+            out.push(Output::CancelTimer {
+                name: refresh::TIMER.into(),
+            });
+        }
     }
     pub fn settings_block(&self) -> V {
         let mut out = json!({});
@@ -307,6 +349,16 @@ impl Driver {
                     .is_some()
             {
                 out["delta"] = json!({"accept_passive": delta.accept_passive});
+            }
+        }
+        if let Some(r) = &self.refresh {
+            // Kept when it differs from the interval without the device block, or the device block had one.
+            if r.interval != r.base
+                || self.config.own_blocks.device["refresh"]
+                    .get("interval")
+                    .is_some()
+            {
+                out["refresh"] = json!({"interval": r.value()});
             }
         }
         out
@@ -432,6 +484,9 @@ impl Driver {
                 for m in &mut self.motions {
                     m.reset();
                 }
+                if let Some(r) = &mut self.refresh {
+                    r.reset();
+                }
                 let mut timers = std::mem::take(&mut self.timers);
                 timers.sort();
                 for name in timers {
@@ -476,6 +531,14 @@ impl Driver {
                         self.synced = true;
                         self.linked = true;
                         self.set("available", json!(true), &mut out);
+                    }
+                    let mut arm = None;
+                    if let Some(r) = &mut self.refresh {
+                        r.heard(now, &new);
+                        arm = (first && r.on()).then_some(r.interval);
+                    }
+                    if let Some(after) = arm {
+                        self.arm_refresh(after, &mut out);
                     }
                     for idx in 0..self.machines.len() {
                         let result=self.machines[idx].invoke(Method::Update,&json!({"now":now,"codes":self.codes,"changed":changed,"active":active}))?;
@@ -550,7 +613,16 @@ impl Driver {
                 let name = name.as_str();
                 if self.timers.contains(&name.to_string()) {
                     self.timers.retain(|n| n != name);
-                    if let Some((head, short)) = name.split_once(':')
+                    if name == refresh::TIMER {
+                        let fired = match self.refresh.as_mut() {
+                            Some(r) if self.linked && r.on() => Some(r.fire(now)),
+                            _ => None,
+                        };
+                        if let Some((request, after)) = fired {
+                            out.extend(request);
+                            self.arm_refresh(after, &mut out);
+                        }
+                    } else if let Some((head, short)) = name.split_once(':')
                         && let Some(idx) =
                             head.strip_prefix('c').and_then(|x| x.parse::<usize>().ok())
                     {
@@ -586,10 +658,29 @@ impl Driver {
                     }),
                     Ok(value) => {
                         if let Some(setting) = self.config.switches.get(prop).cloned() {
+                            let interval = n(&value);
+                            let is_refresh = setting == Setting::RefreshInterval;
+                            if is_refresh && interval > 0.0 && interval < refresh::MIN_INTERVAL {
+                                out.push(reject(
+                                    prop,
+                                    RejectCode::OutOfRange,
+                                    &format!(
+                                        "0 (off) or at least {} seconds",
+                                        refresh::MIN_INTERVAL
+                                    ),
+                                ));
+                                return Ok(out);
+                            }
                             match setting {
                                 Setting::AcceptPassive => {
                                     if let Some(delta) = &mut self.delta {
                                         delta.accept_passive = value == true;
+                                    }
+                                }
+                                Setting::RefreshInterval => {
+                                    if let Some(r) = &mut self.refresh {
+                                        r.interval = interval;
+                                        r.misses = 0;
                                     }
                                 }
                                 Setting::Cover { cover, key } => {
@@ -600,6 +691,13 @@ impl Driver {
                             out.push(Output::SettingsChanged {
                                 block: self.settings_block(),
                             });
+                            if is_refresh {
+                                if self.synced && interval > 0.0 {
+                                    self.arm_refresh(interval, &mut out);
+                                } else {
+                                    self.disarm_refresh(&mut out);
+                                }
+                            }
                         } else if let Some(b) = self.assembly.bindings.get(prop) {
                             if !b.writable {
                                 out.push(reject(prop, RejectCode::Unsupported, "no write path"));
@@ -891,6 +989,8 @@ impl DeltaSettings {
 pub enum Setting {
     /// The delta `accept_passive` setting.
     AcceptPassive,
+    /// The refresh `interval` setting.
+    RefreshInterval,
     /// The setting `key` of the cover at index `cover`.
     Cover { cover: usize, key: String },
 }
@@ -905,11 +1005,12 @@ fn delta_config(assembly: &Assembly, plans: &[Plan], block: &V) -> Option<DeltaS
     accumulates.then(|| DeltaSettings::from_block(&block["delta"]))
 }
 
-/// Device-setting properties for cover and delta settings, keyed by property name.
+/// Device-setting properties for cover, delta and refresh settings, keyed by property name.
 fn config_switches(
     covers: &mut [Cover],
     assembly: &mut Assembly,
     delta: bool,
+    has_refresh: bool,
     taken: &[String],
     rules: &V,
 ) -> IndexMap<String, Setting> {
@@ -951,6 +1052,13 @@ fn config_switches(
         if assembly.descriptor["props"].get(prop).is_none() {
             Arc::make_mut(&mut assembly.descriptor)["props"][prop] = json!({"type":"binary","rw":true,"category":"config","label":"Count passive reports"});
             switches.insert(prop.into(), Setting::AcceptPassive);
+        }
+    }
+    if has_refresh {
+        let prop = "refresh_interval";
+        if assembly.descriptor["props"].get(prop).is_none() {
+            Arc::make_mut(&mut assembly.descriptor)["props"][prop] = json!({"type":"number","rw":true,"category":"config","label":"Refresh interval","unit":"s","min":0,"max":refresh::number(refresh::MAX_INTERVAL),"step":1});
+            switches.insert(prop.into(), Setting::RefreshInterval);
         }
     }
     switches

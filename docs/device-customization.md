@@ -41,6 +41,7 @@ The block format is described below; Rust validates and applies it:
 | `props.<name>` with a `src` | a property defined from a dp (below), replacing one of that name |
 | `converters` | `declarative` (JSON programs, below) |
 | `expose_unused` | this device only: every dp no table claims gets a property of its own |
+| `refresh` | dps the device reports only on a large change: asked for again periodically (below) |
 | `auto: false` | no property from the tables at all: only what `props` defines and the converters give |
 
 A property defined from a dp builds what the tables cannot, such as a cover from a position dp alone (a window opener
@@ -150,6 +151,39 @@ It is the `delta` block's `accept_passive` (default `false`) in an override file
 (`{"delta": {"accept_passive": true}}`). One report seen twice with the same Tuya `t` adds once; a readback the host
 asks for (a `get`, on a reconnect) carries no new increment but adds once more, so turn it on only for a device that
 does not push. A reload (an override or a setting changed) keeps the totals.
+
+### Refresh
+
+Some devices report a dp only when it changes a lot: a metering plug on a steady load can leave its power, current
+and voltage unreported for an hour, and a `get` returns the cached values. Such a device answers a Tuya `UPDATEDPS`
+request with fresh ones. Not every device needs it, and some react badly to it (a breaker that logs each request in the
+app, a controller that ignores it), so it is per product or device, never on by default:
+
+```json
+{ "<product_id or device id>": { "refresh": { "codes": ["cur_current", "cur_power", "cur_voltage"], "interval": 30 } } }
+```
+
+| key | meaning |
+|---|---|
+| `codes` | the dp codes to ask for; codes the device lacks are skipped, and with none left there is no refresh |
+| `interval` | seconds between requests, `15` to `86400`, default `30`; `0` keeps the block (and its switch) but sends nothing |
+
+After the first report the driver sets the timer `refresh`; each firing emits `SendMessage("refresh", {"dps": [...]})` with
+the DP ids the device maps the codes to (numbers where numeric; a plug's `cur_power` is often `19`, a meter's may be
+`106`) and sets the timer again. The host sends it as `UPDATEDPS` (command 18) and
+does not wait for an answer: the answer is an ordinary report. A device that reported any of the codes within the
+interval is not asked; the timer moves to an interval after that report, so a device that pushes on its own is left
+alone. After three requests in a row with no report of the codes, the delay doubles each time, up to an hour (or the
+interval, if longer), and a report brings it back to the interval. A disconnect cancels the timer and the next first
+report sets it again. The 15-second minimum keeps the requests from starving the host's keepalive: each frame sent
+postpones it, and a device that ignores the request would then send nothing back and be dropped as idle.
+
+| switch (property) | label | offered when the device has | does |
+|---|---|---|---|
+| `refresh_interval` | Refresh interval | a `refresh` block with a code it has | `number`, seconds (`0` off, else `15`..`86400`); a change takes effect at once |
+
+It saves as the other switches do (`{"refresh": {"interval": 0}}`), kept when it differs from the interval without
+the device block. A device block needs only `interval` when the product block gives the codes.
 
 Model-specific fixes use the `overrides` section of the same rules JSON, either in the shipped defaults or in a user file.
 
