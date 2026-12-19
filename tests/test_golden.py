@@ -47,6 +47,8 @@ def core_reverses(code, key):
 
 # HA (not the engine) converts to the unit system's default display unit for these; verified by hand
 HOST_DISPLAY_UNIT = {("qxj_fsea1lat3vuktbt6", "windspeed_avg")}
+# core drops the battery class when the device declares no unit; the engine reads it as %, if its range reaches 100
+EMPTY_BATTERY_UNIT = {("wsdcg_vtA4pDd6PLUZzXgZ", "va_battery")}
 ATTRS = (("translation_key", "translation_key"), ("device_class", "device_class"), ("entity_category", "entity_category"))
 
 def run(platform):
@@ -65,12 +67,15 @@ def run(platform):
                 if platform == "switch" and gk == "device_class":
                     # core's golden, with Tuya's own category list applied over it (tuya/standard.py)
                     want_v = standard.switch_device_class(fixtures.load(code)["category"], want_v)
+                if platform == "sensor" and gk == "device_class" and (code, k) in EMPTY_BATTERY_UNIT:
+                    want_v = "battery"
                 if want_v != g.get(ik):
                     attr.append((code, k, gk, want_v, g.get(ik)))
             cap = w["capabilities"] or {}
             if platform in ("number", "sensor"):
                 eu = g.get("suggested_unit") or g.get("native_unit")
-                if w["unit"] != eu and (code, k) not in HOST_DISPLAY_UNIT:
+                want_u = "%" if (code, k) in EMPTY_BATTERY_UNIT else w["unit"]
+                if want_u != eu and (code, k) not in HOST_DISPLAY_UNIT:
                     attr.append((code, k, "unit", w["unit"], eu))
                 if platform == "sensor" and w["device_class"] != g.get("device_class"):
                     pass

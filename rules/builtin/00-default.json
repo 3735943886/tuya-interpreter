@@ -19435,6 +19435,46 @@
                     ]
                   }
                 ]
+              },
+              {
+                "op": "if",
+                "condition": {
+                  "op": "and",
+                  "args": [
+                    {
+                      "op": "eq",
+                      "args": [
+                        {
+                          "op": "get",
+                          "path": "device_class"
+                        },
+                        "battery"
+                      ]
+                    },
+                    {
+                      "op": "eq",
+                      "args": [
+                        {
+                          "op": "get",
+                          "path": "unit"
+                        },
+                        ""
+                      ]
+                    },
+                    {
+                      "op": "ge",
+                      "args": [
+                        {
+                          "op": "get",
+                          "path": "roles.main.hi"
+                        },
+                        100
+                      ]
+                    }
+                  ]
+                },
+                "then": "%",
+                "else": null
               }
             ]
           }

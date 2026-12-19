@@ -1,5 +1,6 @@
 """What the drivers publish fits their descriptors, over every core fixture: names are real names, and each value a
 fixture's own state produces is within its property's range, one of its options, or a colour."""
+import json
 import re
 
 import fixtures
@@ -87,3 +88,29 @@ def test_numeric_properties_declare_the_unit_of_the_published_value(code):
         if spec["type"] == "number":
             native = plan["identity"].get("native_unit")
             assert spec.get("unit") == (native.replace("µ", "μ") if native else None)
+
+
+@pytest.mark.parametrize("unit,is_charge", [("", True), ("%", True), ("V", False)])
+def test_a_battery_without_a_unit_is_a_percentage(unit, is_charge):
+    """This product declares `va_battery` with an empty unit; another real unit is still not a charge."""
+    rec, dps = record("wsdcg_vtA4pDd6PLUZzXgZ")
+    for specs in (rec["status_range"], rec["function"]):
+        if "va_battery" in specs:
+            values = json.loads(specs["va_battery"]["values"])
+            specs["va_battery"]["values"] = json.dumps(values | {"unit": unit})
+    driver = TuyaDriver(rec, rules=rules())
+    prop = driver.descriptor["props"]["va_battery"]
+    if is_charge:
+        assert (prop["class"], prop["unit"], prop["role"]) == ("battery", "%", "battery")
+    else:
+        assert prop["unit"] == "V" and "class" not in prop and "role" not in prop
+    out = driver.handle(0, Connected()) + driver.handle(1, Message("state", dps))
+    assert {o.prop: o.value for o in out if isinstance(o, Value)}["va_battery"] == 100
+
+
+@pytest.mark.parametrize("code", ["sp_6bmk1remyscwyx6i", "sp_ehzbfjrau5lbph4o"])
+def test_a_unitless_battery_whose_range_stops_short_of_100_is_no_percentage(code):
+    """These doorbells declare 0..100 with scale 1: a full battery reads 10.0, which as % would be a low battery."""
+    rec, _ = record(code)
+    prop = TuyaDriver(rec, rules=rules()).descriptor["props"]["wireless_electricity"]
+    assert "unit" not in prop and "class" not in prop and "role" not in prop
