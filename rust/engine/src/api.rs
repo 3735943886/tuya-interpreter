@@ -399,7 +399,7 @@ fn ruled(op: Ruled, input: &V, pack: &Rules) -> Result<V, EngineError> {
                     .collect(),
                 ..a
             };
-            entity::unused(&input["device"], &a, &mut plans, rules)?;
+            entity::unused(&input["device"], &a, &mut plans, vec![], rules)?;
             Ok(json!(plans))
         }
         Ruled::QuirkSchema => {

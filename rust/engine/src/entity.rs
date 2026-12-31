@@ -392,12 +392,20 @@ pub fn act(
     Ok(commands.out)
 }
 
-/// Plans for DPs no entity claimed, from the rule pack's `unused` variants.
-pub fn unused(d: &V, a: &Adapter, plans: &mut Vec<Plan>, rules: &V) -> Result<(), EngineError> {
+/// Plans for DPs no entity claimed, from the rule pack's `unused` variants. `defined` holds the codes
+/// an override's own properties already read.
+pub fn unused(
+    d: &V,
+    a: &Adapter,
+    plans: &mut Vec<Plan>,
+    defined: Vec<String>,
+    rules: &V,
+) -> Result<(), EngineError> {
     let mut consumed: Vec<_> = plans
         .iter()
         .filter(|p| Entity::of(rules, &p.platform).is_none_or(|e| e.exposed()))
         .flat_map(|p| p.depends_on.clone())
+        .chain(defined)
         .collect();
     let mut ids: Vec<_> = a.entries.keys().collect();
     ids.sort_by_key(|id| {

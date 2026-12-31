@@ -9,7 +9,7 @@ from rule_data import rules
 from test_driver import SCHEMA, needs_spec
 
 from tuya_interpreter import Command, Connected, Message, SendMessage, TuyaDriver, Value
-from tuya_interpreter.overrides import OverrideError
+from tuya_interpreter.overrides import OverrideError, merge_all
 
 HERE = pathlib.Path(__file__).parent
 PRODUCTS = json.loads((HERE / "sample_products.json").read_text())      # cloud schemas of a window opener and curtains
@@ -167,6 +167,23 @@ def test_a_cover_from_a_position_dp_alone():
     assert _sent(d.handle(3, Command("open", None))) == [{"104": 100}]
     assert _sent(d.handle(4, Command("close", None))) == [{"104": 0}]
     assert d.handle(5, Command("position", 101))[0].code == "out_of_range"
+
+
+def test_expose_unused_skips_a_dp_a_defined_property_reads():
+    dev = PRODUCTS["5rta89nj"]
+    plain = set(TuyaDriver(dev, overrides=WINDOW, rules=rules()).descriptor["props"])
+    d = TuyaDriver(dev, overrides=WINDOW, expose_unused=True, rules=rules())
+    props = d.descriptor["props"]
+    assert "residual_electricity" not in props and "percent_control" not in props
+    assert plain <= set(props)
+    d.handle(0, Connected())
+    values = _values(d.handle(1, Message("active", {"104": 40, "4": 80})))
+    assert values["position"] == 40 and values["battery"] == 80 and "residual_electricity" not in values
+    # a block that patches or hides the dp's own property still finds it
+    for patch, shown in (({"hide": True}, False), ({"label": "Charge"}, True)):
+        ov = merge_all([WINDOW, {"5rta89nj": {"props": {"residual_electricity": patch}}}])
+        p = TuyaDriver(dev, overrides=ov, expose_unused=True, rules=rules()).descriptor["props"]
+        assert ("residual_electricity" in p) is shown and "battery" in p
 
 
 def test_a_defined_property_follows_remap_and_replaces_the_tables_one():

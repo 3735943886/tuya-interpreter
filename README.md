@@ -141,7 +141,8 @@ Normal automatic classification needs feature definitions in `function` / `statu
 The engine does not infer a device's function from a DP number and current value alone.
 Product quirks and `dp` overrides can supply missing definitions before classification.
 
-`expose_unused=True` exposes DPs that the normal rules did not claim as generic properties.
+`expose_unused=True` exposes DPs that neither the normal rules nor an override's own property (`src`) claimed
+as generic properties.
 It can use type/range metadata from `local_strategy.config_item` when feature definitions are missing.
 Integer, Enum and Boolean properties are writable only when defined in `function`;
 String, Raw, Json and Bitmap properties are read-only. This fallback does not invent semantic roles.
