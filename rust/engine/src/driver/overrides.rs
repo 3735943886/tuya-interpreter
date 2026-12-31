@@ -500,6 +500,16 @@ fn validate_program(
     }
     Ok(())
 }
+/// The dp codes `props` defines a property from (`src`). `expose_unused` gives these none of their own, unless the
+/// block also patches (or hides) the property named after the code, which then has to exist.
+pub(super) fn defined_codes(block: &V) -> Vec<String> {
+    let props = &block["props"];
+    fields(props)
+        .filter_map(|(_, p)| p.get("src").and_then(V::as_str))
+        .filter(|code| props.get(code).is_none_or(|p| p.get("src").is_some()))
+        .map(String::from)
+        .collect()
+}
 pub(super) fn patch_descriptor(
     a: &mut Assembly,
     plans: &mut Vec<Plan>,

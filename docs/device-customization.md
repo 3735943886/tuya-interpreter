@@ -40,7 +40,7 @@ The block format is described below; Rust validates and applies it:
 | `props`, `device` | the finished descriptor: label, class, category, unit, role, read only, hidden; device kind/class/label/model |
 | `props.<name>` with a `src` | a property defined from a dp (below), replacing one of that name |
 | `converters` | `declarative` (JSON programs, below) |
-| `expose_unused` | this device only: every dp no table claims gets a property of its own |
+| `expose_unused` | this device only: every dp that no table claims and no `props` entry reads (`src`) gets a property of its own |
 | `refresh` | dps the device reports only on a large change: asked for again periodically (below) |
 | `auto: false` | no property from the tables at all: only what `props` defines and the converters give |
 

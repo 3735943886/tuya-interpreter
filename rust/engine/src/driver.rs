@@ -146,7 +146,13 @@ impl Driver {
                     .unwrap_or(&json!(options.expose_unused)),
             )
         {
-            entity::unused(&d, &adapter, &mut plans, rules)?;
+            entity::unused(
+                &d,
+                &adapter,
+                &mut plans,
+                overrides::defined_codes(&block),
+                rules,
+            )?;
         }
         let mut assembly = assemble(&d, &mut plans, &info, allow, rules).or_eval()?;
         let mut covers = make_covers(&assembly, &plans, &block, settings, rules);
